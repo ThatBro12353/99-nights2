@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>99 Nights in the Forest</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/PointerLockControls.js"></script>
+<script>
+  // Scene setup
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  // Controls
+  const controls = new THREE.PointerLockControls(camera, document.body);
+  document.body.addEventListener('click', () => controls.lock());
+
+  // Ground
+  const groundGeo = new THREE.PlaneGeometry(100, 100);
+  const groundMat = new THREE.MeshStandardMaterial({color: 0x225522});
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+
+  // Light
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  hemiLight.position.set(0, 20, 0);
+  scene.add(hemiLight);
+
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.5);
+  dirLight.position.set(5, 10, 7.5);
+  scene.add(dirLight);
+
+  // Objects (axe, sack, campfire placeholders)
+  const axeGeo = new THREE.BoxGeometry(0.5, 1.5, 0.2);
+  const axeMat = new THREE.MeshStandardMaterial({color: 0x8B4513});
+  const axe = new THREE.Mesh(axeGeo, axeMat);
+  axe.position.set(2, 0.75, -3);
+  scene.add(axe);
+
+  const sackGeo = new THREE.BoxGeometry(1, 1.2, 1);
+  const sackMat = new THREE.MeshStandardMaterial({color: 0xAAAA66});
+  const sack = new THREE.Mesh(sackGeo, sackMat);
+  sack.position.set(-3, 0.6, -4);
+  scene.add(sack);
+
+  const fireGeo = new THREE.ConeGeometry(0.5, 1, 16);
+  const fireMat = new THREE.MeshStandardMaterial({color: 0xff5500});
+  const campfire = new THREE.Mesh(fireGeo, fireMat);
+  campfire.position.set(0, 0.5, 2);
+  scene.add(campfire);
+
+  // Object bounding boxes
+  const objects = [axe, sack, campfire];
+  objects.forEach(obj => {
+    obj.geometry.computeBoundingBox();
+    obj.boundingBox = obj.geometry.boundingBox.clone();
+    obj.boundingBox.applyMatrix4(obj.matrixWorld);
+  });
+
+  // Camera spawn (on ground)
+  controls.getObject().position.set(0, 1.6, 5); // X, Y(eye level), Z
+  scene.add(controls.getObject());
+
+  // Movement
+  const move = {forward:false, backward:false, left:false, right:false};
+  const speed = 5.0; // walking speed
+  const clock = new THREE.Clock();
+
+  document.addEventListener('keydown', e => {
+    if (e.code === 'KeyW') move.forward = true;
+    if (e.code === 'KeyS') move.backward = true;
+    if (e.code === 'KeyA') move.left = true;
+    if (e.code === 'KeyD') move.right = true;
+  });
+  document.addEventListener('keyup', e => {
+    if (e.code === 'KeyW') move.forward = false;
+    if (e.code === 'KeyS') move.backward = false;
+    if (e.code === 'KeyA') move.left = false;
+    if (e.code === 'KeyD') move.right = false;
+  });
+
+  // Camera bounding box
+  const cameraBox = new THREE.Box3();
+  const cameraSize = 0.5;
+  const cameraHeight = 1.6;
+
+  function updateCameraBox() {
+    const pos = controls.getObject().position;
+    cameraBox.set(
+      new THREE.Vector3(pos.x - cameraSize/2, pos.y, pos.z - cameraSize/2),
+      new THREE.Vector3(pos.x + cameraSize/2, pos.y + cameraHeight, pos.z + cameraSize/2)
+    );
+  }
+
+  // Collision check (with sliding)
+  function checkCollisions(delta) {
+    updateCameraBox();
+
+    let moveVector = new THREE.Vector3();
+    if (move.forward) moveVector.z -= speed * delta;
+    if (move.backward) moveVector.z += speed * delta;
+    if (move.left) moveVector.x -= speed * delta;
+    if (move.right) moveVector.x += speed * delta;
+
+    const pos = controls.getObject().position.clone();
+    const nextPos = pos.clone().add(moveVector);
+
+    // X movement
+    const nextBoxX = new THREE.Box3(
+      new THREE.Vector3(nextPos.x - cameraSize/2, nextPos.y, pos.z - cameraSize/2),
+      new THREE.Vector3(nextPos.x + cameraSize/2, nextPos.y + cameraHeight, pos.z + cameraSize/2)
+    );
+    let blockedX = objects.some(obj => nextBoxX.intersectsBox(obj.boundingBox));
+
+    // Z movement
+    const nextBoxZ = new THREE.Box3(
+      new THREE.Vector3(pos.x - cameraSize/2, pos.y, nextPos.z - cameraSize/2),
+      new THREE.Vector3(pos.x + cameraSize/2, pos.y + cameraHeight, nextPos.z + cameraSize/2)
+    );
+    let blockedZ = objects.some(obj => nextBoxZ.intersectsBox(obj.boundingBox));
+
+    if (!blockedX) controls.moveRight(moveVector.x);
+    if (!blockedZ) controls.moveForward(moveVector.z);
+  }
+
+  // Animate
+  function animate() {
+    requestAnimationFrame(animate);
+    const delta = clock.getDelta();
+    checkCollisions(delta);
+    renderer.render(scene, camera);
+  }
+
+  animate();
+</script>
+</body>
+</html>
